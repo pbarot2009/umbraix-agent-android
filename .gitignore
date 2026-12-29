@@ -1,0 +1,28 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+.kotlin/
+
+# Local environment & IDE
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Secrets & Personal Signing Keystores (NEVER commit keys or API tokens)
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+*.env
+
+# Compiled APKs / AABs
+*.apk
+*.aab
+*.ap_
+*.dex
