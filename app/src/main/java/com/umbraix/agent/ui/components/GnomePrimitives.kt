@@ -340,59 +340,7 @@ fun GroupedSliderRow(
                 thumbColor = if (chrome.isDark) Color(0xFFF4F4F6) else Color.White,
                 activeTrackColor = chrome.accent,
                 inactiveTrackColor = chrome.divider
-            ),
-            thumb = {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(if (chrome.isDark) Color(0xFFF4F4F6) else Color.White)
-                        .border(
-                            width = 1.5.dp,
-                            color = if (enabled) chrome.accent else chrome.divider,
-                            shape = CircleShape
-                        )
-                )
-            },
-            track = { sliderState ->
-                val span = (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
-                val fraction = if (span > 0f) {
-                    ((sliderState.value - sliderState.valueRange.start) / span).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                ) {
-                    val trackHeight = size.height
-                    val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-                    drawRoundRect(
-                        color = chrome.divider,
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, trackHeight),
-                        cornerRadius = corner
-                    )
-                    val activeWidth = (size.width * fraction).coerceAtLeast(0f)
-                    if (activeWidth > 0f) {
-                        drawRoundRect(
-                            color = if (enabled) chrome.accent else chrome.textSecondary,
-                            topLeft = Offset.Zero,
-                            size = Size(activeWidth, trackHeight),
-                            cornerRadius = corner
-                        )
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 28.dp)
-                .semantics {
-                    if (!contentDesc.isNullOrBlank()) {
-                        contentDescription = contentDesc
-                    }
-                }
+            )
         )
     }
 }

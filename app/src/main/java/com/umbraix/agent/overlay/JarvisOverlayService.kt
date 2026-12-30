@@ -798,8 +798,8 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                                     val maxY = (bounds.bottom - height - marginPx).coerceAtLeast(bounds.top + marginPx)
                                     p.x = (p.x + dx.roundToInt()).coerceIn(bounds.left + marginPx, maxX)
                                     p.y = (p.y + dy.roundToInt()).coerceIn(bounds.top + marginPx, maxY)
-                                    if (isAttachedToWindow && pillView === this) {
-                                        runCatching { windowManager.updateViewLayout(this, p) }
+                                    if (this@apply.isAttachedToWindow && pillView === this@apply) {
+                                        runCatching { windowManager.updateViewLayout(this@apply, p) }
                                     }
                                 }
                             },
@@ -811,7 +811,7 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                                     snappedToRight = p.x + (width / 2) >= bounds.centerX() || velocityX > 900f
                                     if (velocityX < -900f) snappedToRight = false
                                     val targetX = if (snappedToRight) maxX else minX
-                                    animatePillToX(this, p, targetX, minX, maxX, velocityX)
+                                    animatePillToX(this@apply, p, targetX, minX, maxX, velocityX)
                                 }
                             },
                             onExpandDock = { OverlayStateBus.setOverlayMode(OverlayMode.ACTIVE_DOCK) },
