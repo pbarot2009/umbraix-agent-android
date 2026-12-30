@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Umbraix Agent</string>
+    <string name="accessibility_service_label">Umbraix Agent Action Engine</string>
+    <string name="accessibility_service_description">Lets your private Umbraix Agent inspect on-screen UI elements and perform taps, typing, scrolling, and navigation when you command it. Password and sensitive fields are automatically redacted and blocked.</string>
 </resources>

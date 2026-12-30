@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 
 @Serializable
 data class ChatMessage(
@@ -30,21 +31,48 @@ data class ChatSession(
 class ChatStore(context: Context) {
 
     private val file = File(context.filesDir, "umbraix_chats_v2.json")
+    private val tmpFile = File(context.filesDir, "umbraix_chats_v2.json.tmp")
+    private val corruptFile = File(context.filesDir, "umbraix_chats_v2.json.corrupt")
+    private val writeLock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
-    fun loadSessions(): List<ChatSession> {
+    fun loadSessions(): List<ChatSession> = synchronized(writeLock) {
         if (!file.exists()) return emptyList()
         return runCatching {
-            json.decodeFromString<List<ChatSession>>(file.readText())
-        }.getOrDefault(emptyList())
+            json.decodeFromString<List<ChatSession>>(file.readText(Charsets.UTF_8))
+        }.getOrElse {
+            runCatching {
+                file.parentFile?.listFiles { f ->
+                    f.name.startsWith("${file.name}.corrupt") && f.absolutePath != corruptFile.absolutePath
+                }?.forEach { runCatching { it.delete() } }
+                file.copyTo(corruptFile, overwrite = true)
+            }
+            emptyList()
+        }
     }
 
     fun saveSessions(sessions: List<ChatSession>) {
-        runCatching {
-            file.writeText(json.encodeToString(sessions.take(40)))
+        val payload = runCatching { json.encodeToString(sessions.take(40)) }.getOrNull() ?: return
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        synchronized(writeLock) {
+            runCatching {
+                FileOutputStream(tmpFile).use { fos ->
+                    fos.write(bytes)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                if (!tmpFile.renameTo(file)) {
+                    FileOutputStream(file).use { fos ->
+                        fos.write(bytes)
+                        fos.flush()
+                        runCatching { fos.fd.sync() }
+                    }
+                    runCatching { tmpFile.delete() }
+                }
+            }.getOrNull()
         }
     }
 }
