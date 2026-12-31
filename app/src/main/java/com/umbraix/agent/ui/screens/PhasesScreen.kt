@@ -1578,10 +1578,11 @@ private fun SetupTab(
                                 color = chrome.textSecondary
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SwatchChip(color = chrome.canvas, border = chrome.divider)
-                                SwatchChip(color = chrome.card, border = chrome.divider)
-                                SwatchChip(color = chrome.accent, border = Color.Transparent)
-                                SwatchChip(color = chrome.divider, border = Color.Transparent)
+                                val swatchBorder = chrome.textSecondary.copy(alpha = 0.28f)
+                                SwatchChip(color = chrome.canvas, border = swatchBorder)
+                                SwatchChip(color = chrome.card, border = swatchBorder)
+                                SwatchChip(color = chrome.accent, border = swatchBorder)
+                                SwatchChip(color = chrome.textPrimary, border = swatchBorder)
                             }
                         }
                     }

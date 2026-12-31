@@ -71,11 +71,11 @@ fun SectionLabel(
 ) {
     val chrome = LocalUmbraixChrome.current
     Text(
-        text = text.uppercase(),
+        text = text,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.7.sp
+            letterSpacing = 0.1.sp
         ),
         color = chrome.textSecondary,
         maxLines = 1,

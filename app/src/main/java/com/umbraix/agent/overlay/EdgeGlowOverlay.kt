@@ -52,11 +52,10 @@ half4 main(float2 fragCoord) {
     float outerDist = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - radius;
     float edgeDist = abs(outerDist);
 
-    // Wide, feathered aura along the display perimeter scaled consistently in dp
-    float spread = (22.0 + iAudioLevel * 18.0) * d;
+    // Sleek perimeter-only edge glow so the screen body stays 100% clear and sharp
+    float spread = (7.5 + iAudioLevel * 6.5) * d;
     float softHalo = exp(-edgeDist / spread);
-    float innerMist = exp(-edgeDist / (56.0 * d)) * 0.22;
-    float crispRim = smoothstep(3.5 * d, 0.0, edgeDist);
+    float crispRim = smoothstep(2.4 * d, 0.0, edgeDist);
 
     float2 uv = fragCoord / iResolution - 0.5;
     float angle = atan(uv.y, uv.x);
@@ -66,9 +65,9 @@ half4 main(float2 fragCoord) {
     float3 col = mix(iColorA, iColorB, w1);
     col = mix(col, iColorC, w2 * 0.55);
 
-    float audioBoost = 1.0 + iAudioLevel * 0.45;
-    float rawAlpha = (softHalo * 0.30 + innerMist + crispRim * 0.36) * iIntensity * audioBoost;
-    float alpha = clamp(rawAlpha, 0.0, 0.72);
+    float audioBoost = 1.0 + iAudioLevel * 0.38;
+    float rawAlpha = (softHalo * 0.24 + crispRim * 0.44) * iIntensity * audioBoost;
+    float alpha = clamp(rawAlpha, 0.0, 0.54);
 
     return half4(half3(col * alpha), half(alpha));
 }
@@ -193,11 +192,11 @@ fun EdgeGlowOverlay(
     } else {
         Canvas(modifier = Modifier.fillMaxSize()) {
             if (size.width <= 0f || size.height <= 0f) return@Canvas
-            val boost = 1f + safeAudio * 0.35f
-            val maxAlpha = (0.34f * safeIntensity * boost).coerceIn(0f, 0.56f)
-            val midAlpha = maxAlpha * 0.35f
-            val depthPx = (36f + safeAudio * 18f).dp.toPx()
-                .coerceAtMost(minOf(size.width, size.height) * 0.25f)
+            val boost = 1f + safeAudio * 0.30f
+            val maxAlpha = (0.28f * safeIntensity * boost).coerceIn(0f, 0.42f)
+            val midAlpha = maxAlpha * 0.28f
+            val depthPx = (14f + safeAudio * 8f).dp.toPx()
+                .coerceAtMost(minOf(size.width, size.height) * 0.12f)
 
             // Top soft edge gradient feathered inward
             drawRect(

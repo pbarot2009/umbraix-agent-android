@@ -415,7 +415,8 @@ class GeminiRepository(
                             }
                             val toolRes = onExecuteTool(name, args)
                             val icon = if (toolRes.success) "Action" else "Action failed"
-                            val note = "\n> **$icon (`$name`):** ${toolRes.message}\n\n"
+                            val chatSummary = toolRes.message.lineSequence().firstOrNull()?.trim().orEmpty().take(140)
+                            val note = "\n> **$icon (`$name`):** $chatSummary\n\n"
                             if (firstTokenMs == null) {
                                 firstTokenMs = (System.nanoTime() - startNs) / 1_000_000L
                             }

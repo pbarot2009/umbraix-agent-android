@@ -106,7 +106,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.umbraix.agent.data.ChatSession
-import com.umbraix.agent.data.ThemeMode
 import com.umbraix.agent.live.LiveConnectionState
 import com.umbraix.agent.safety.ActionSafetyGate
 import com.umbraix.agent.safety.RiskLevel
@@ -263,7 +262,6 @@ fun UmbraixApp(
                 SessionsDrawerSheet(
                     uiState = uiState,
                     currentScreen = currentScreen,
-                    showNavShortcuts = !isExpandedWindow,
                     isCompactHeight = isCompactHeight,
                     searchExpanded = drawerSearchExpanded,
                     searchQuery = drawerSearchQuery,
@@ -274,15 +272,6 @@ fun UmbraixApp(
                     onNewChat = {
                         viewModel.createNewChat()
                         navigateTo(UmbraixScreen.CHAT)
-                        scope.launch { drawerState.close() }
-                    },
-                    onOpenModels = {
-                        navigateTo(UmbraixScreen.MODELS)
-                        scope.launch { drawerState.close() }
-                    },
-                    onOpenControl = {
-                        selectedPhasesTab = 0
-                        navigateTo(UmbraixScreen.PHASES)
                         scope.launch { drawerState.close() }
                     },
                     onOpenSetup = {
@@ -311,8 +300,7 @@ fun UmbraixApp(
                     },
                     onSearchQueryChange = { drawerSearchQuery = it },
                     onTogglePinnedExpanded = { pinnedExpanded = !pinnedExpanded },
-                    onToggleRecentExpanded = { recentExpanded = !recentExpanded },
-                    onSetThemeMode = viewModel::setThemeMode
+                    onToggleRecentExpanded = { recentExpanded = !recentExpanded }
                 )
             }
         ) {
@@ -573,7 +561,7 @@ fun UmbraixApp(
                             }
                         }
 
-                        // Minimal 3-Tab Bottom Navigation Bar on MODELS & PHASES (compact only)
+                        // Minimal 2-Tab Bottom Navigation Bar on MODELS & PHASES (compact only)
                         if (showBottomBar) {
                             MinimalBottomBar(
                                 currentScreen = currentScreen,
@@ -585,9 +573,8 @@ fun UmbraixApp(
             }
         }
 
-        // SnackbarHost sits ABOVE the drawer scrim so Undo delete is always visible
+        // When the drawer is open, anchor snackbars to the top so Undo/status never cover drawer controls
         val snackbarBottomPad = when {
-            drawerState.isOpen -> 16.dp
             currentScreen == UmbraixScreen.CHAT -> {
                 val measuredDp = with(density) { composerHeightPx.toDp() }
                 if (composerHeightPx > 0) measuredDp + 10.dp else 116.dp
@@ -597,11 +584,18 @@ fun UmbraixApp(
         }
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(start = 14.dp, end = 14.dp, bottom = snackbarBottomPad)
+            modifier = if (drawerState.isOpen) {
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, top = 12.dp)
+            } else {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 14.dp, end = 14.dp, bottom = snackbarBottomPad)
+            }
         ) { data ->
             Snackbar(
                 snackbarData = data,
@@ -931,8 +925,8 @@ private fun FloatingChatTopBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0.0f to chrome.chatCanvas.copy(alpha = 0.85f),
-                    0.75f to chrome.chatCanvas.copy(alpha = 0.35f),
+                    0.0f to chrome.chatCanvas,
+                    0.82f to chrome.chatCanvas,
                     1.0f to Color.Transparent
                 )
             )
@@ -1179,13 +1173,6 @@ private fun MinimalBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomNavTab(
-                label = "Chat",
-                icon = UmbraixIcons.Message,
-                selected = currentScreen == UmbraixScreen.CHAT,
-                onClick = { onSelect(UmbraixScreen.CHAT) },
-                modifier = Modifier.weight(1f)
-            )
-            BottomNavTab(
                 label = "Models",
                 icon = UmbraixIcons.Sliders,
                 selected = currentScreen == UmbraixScreen.MODELS,
@@ -1255,7 +1242,6 @@ private fun BottomNavTab(
 private fun SessionsDrawerSheet(
     uiState: UmbraixUiState,
     currentScreen: UmbraixScreen,
-    showNavShortcuts: Boolean,
     isCompactHeight: Boolean,
     searchExpanded: Boolean,
     searchQuery: String,
@@ -1264,8 +1250,6 @@ private fun SessionsDrawerSheet(
     drawerWidth: androidx.compose.ui.unit.Dp,
     onClose: () -> Unit,
     onNewChat: () -> Unit,
-    onOpenModels: () -> Unit,
-    onOpenControl: () -> Unit,
     onOpenSetup: () -> Unit,
     onSelectSession: (Long) -> Unit,
     onTogglePinSession: (Long) -> Unit,
@@ -1274,8 +1258,7 @@ private fun SessionsDrawerSheet(
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onTogglePinnedExpanded: () -> Unit,
-    onToggleRecentExpanded: () -> Unit,
-    onSetThemeMode: (ThemeMode) -> Unit
+    onToggleRecentExpanded: () -> Unit
 ) {
     val chrome = LocalUmbraixChrome.current
     val searchState = rememberTextFieldState(initialText = searchQuery)
@@ -1362,34 +1345,6 @@ private fun SessionsDrawerSheet(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (showNavShortcuts) {
-                    item(key = "nav_shortcuts") {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        ) {
-                            DrawerShortcutRow(
-                                icon = UmbraixIcons.Sliders,
-                                label = "Models",
-                                selected = currentScreen == UmbraixScreen.MODELS,
-                                onClick = onOpenModels
-                            )
-                            DrawerShortcutRow(
-                                icon = UmbraixIcons.Dashboard,
-                                label = "Control",
-                                selected = currentScreen == UmbraixScreen.PHASES,
-                                badgeDotColor = if (uiState.overlayRunning) chrome.success else null,
-                                onClick = onOpenControl
-                            )
-                            HorizontalDivider(
-                                thickness = 0.8.dp,
-                                color = chrome.divider,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-
                 if (pinnedSessions.isNotEmpty()) {
                     item(key = "pinned_header") {
                         CollapsibleSectionHeader(
@@ -1453,7 +1408,7 @@ private fun SessionsDrawerSheet(
                 }
             }
 
-            // Bottom drawer controls: Search field + [+ New chat | Search] + ThemeMode + Settings footer
+            // Bottom drawer controls: Search field + [+ New chat | Search] + Settings footer
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1575,19 +1530,6 @@ private fun SessionsDrawerSheet(
                     }
                 }
 
-                // Compact ThemeMode selector (no Role conflict or Clip overflow)
-                val modes = ThemeMode.entries
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SegmentedPillBar(
-                        items = modes.map { it.shortLabel },
-                        selectedIndex = modes.indexOf(uiState.themeMode).coerceAtLeast(0),
-                        onSelect = { idx -> onSetThemeMode(modes[idx]) }
-                    )
-                }
-
                 HorizontalDivider(thickness = 0.8.dp, color = chrome.divider)
 
                 // Footer row: Settings icon navigates straight to PHASES tab 2 (Setup)
@@ -1642,51 +1584,6 @@ private fun SessionsDrawerSheet(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DrawerShortcutRow(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    badgeDotColor: Color? = null,
-    onClick: () -> Unit
-) {
-    val chrome = LocalUmbraixChrome.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) {
-                    if (chrome.isDark) chrome.cardElevated else Color(0xFFE7E9EE)
-                } else {
-                    Color.Transparent
-                }
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) chrome.textPrimary else chrome.textSecondary,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = chrome.textPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        if (badgeDotColor != null) {
-            QuietStatusDot(color = badgeDotColor, size = 7.dp)
         }
     }
 }
@@ -1773,7 +1670,7 @@ private fun SessionDrawerRow(
             QuietStatusDot(color = chrome.accent, size = 6.dp)
         }
         Text(
-            text = session.title,
+            text = formatSessionDisplayTitle(session.title),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal
             ),
@@ -1857,4 +1754,10 @@ private fun formatRelativeTime(timestampMs: Long): String {
         days < 30L -> "${days}d"
         else -> "${days / 30L}mo"
     }
+}
+
+private val LegacyVoiceTitleRegex = Regex("^Voice message \\((\\d+s)\\)$")
+private fun formatSessionDisplayTitle(raw: String): String {
+    val m = LegacyVoiceTitleRegex.matchEntire(raw.trim())
+    return if (m != null) "Voice · ${m.groupValues[1]}" else raw
 }

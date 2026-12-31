@@ -4,6 +4,7 @@ import android.content.ClipData
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -95,6 +96,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
@@ -357,16 +360,17 @@ fun CommandScreen(
             }
         }
 
-        // 36dp ease-out bottom fade scrim behind the floating composer
+        // Solid bottom backing + smooth fade above composer so chat text never bleeds through
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(effectiveBottomPadding + 36.dp)
+                .height(effectiveBottomPadding + 42.dp)
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.45f to chrome.chatCanvas.copy(alpha = 0.72f),
+                        0.32f to chrome.chatCanvas.copy(alpha = 0.88f),
+                        0.56f to chrome.chatCanvas,
                         1.0f to chrome.chatCanvas
                     )
                 )
@@ -379,7 +383,7 @@ fun CommandScreen(
             exit = fadeOut(tween(120)) + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = effectiveBottomPadding + 6.dp)
+                .padding(bottom = effectiveBottomPadding + 16.dp)
         ) {
             FrostedChromeSurface(
                 shape = CircleShape,
@@ -720,8 +724,14 @@ private fun ChatMessageRow(
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
+                            val displayBubbleText = remember(message.text, message.viaVoice) {
+                                if (!message.viaVoice) message.text else {
+                                    val m = Regex("^Voice message \\((\\d+s)\\)$").matchEntire(message.text.trim())
+                                    if (m != null) "Voice · ${m.groupValues[1]}" else message.text
+                                }
+                            }
                             Text(
-                                text = message.text,
+                                text = displayBubbleText,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = chrome.textPrimary
                             )
@@ -1114,25 +1124,35 @@ private fun TwoRowComposerCard(
             ?: selectedModelId.removePrefix("gemini-").take(16)
     }
 
-    val surfaceFill = if (chrome.blurSupported) {
-        chrome.chromeFill.copy(alpha = if (chrome.isDark) 0.86f else 0.90f)
-    } else {
-        if (chrome.isDark) chrome.card else Color(0xFFF7F8FA)
+    val focusManager = LocalFocusManager.current
+    var isFocused by remember { mutableStateOf(false) }
+    val gnomeEasing = remember { CubicBezierEasing(0.25f, 0.46f, 0.45f, 0.94f) }
+    val restBorder = if (chrome.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.12f)
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) chrome.accent.copy(alpha = 0.55f) else restBorder,
+        animationSpec = tween(durationMillis = 180, easing = gnomeEasing),
+        label = "composerBorderColor"
+    )
+    val surfaceFill = when {
+        chrome.isAmoled -> Color(0xFF141418)
+        chrome.isDark -> Color(0xFF28282D)
+        else -> Color(0xFFFFFFFF)
     }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = surfaceFill,
-        border = BorderStroke(1.dp, chrome.chromeBorder),
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = if (chrome.isDark) 0.dp else 3.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Row 1: Spacious multi-line text field
+            // Row 1: Clean multi-line text field
             BasicTextField(
                 state = draftState,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -1146,6 +1166,7 @@ private fun TwoRowComposerCard(
                 ),
                 onKeyboardAction = {
                     if (!isSending && draftState.text.isNotBlank()) {
+                        focusManager.clearFocus()
                         onSend()
                     }
                 },
@@ -1153,15 +1174,15 @@ private fun TwoRowComposerCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 28.dp)
+                            .defaultMinSize(minHeight = 26.dp)
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (draftState.text.isEmpty()) {
                             Text(
-                                text = "Message Umbraix",
+                                text = "Ask Umbraix…",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = chrome.textSecondary
+                                color = chrome.textSecondary.copy(alpha = 0.85f)
                             )
                         }
                         innerTextField()
@@ -1169,6 +1190,7 @@ private fun TwoRowComposerCard(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { isFocused = it.isFocused }
                     .semantics { contentDescription = "Message Umbraix" }
                     .onPreviewKeyEvent { event ->
                         if (
@@ -1210,8 +1232,7 @@ private fun TwoRowComposerCard(
                     Surface(
                         onClick = { showModelMenu = true },
                         shape = CircleShape,
-                        color = if (chrome.isDark) chrome.cardElevated else Color(0xFFECEEF2),
-                        border = BorderStroke(0.8.dp, chrome.divider)
+                        color = if (chrome.isDark) Color.White.copy(alpha = 0.07f) else Color(0xFFF0F1F5)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1230,7 +1251,13 @@ private fun TwoRowComposerCard(
                                 color = chrome.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 128.dp)
+                                modifier = Modifier.widthIn(max = 124.dp)
+                            )
+                            Icon(
+                                imageVector = UmbraixIcons.ChevronDown,
+                                contentDescription = null,
+                                tint = chrome.textSecondary,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -1341,31 +1368,39 @@ private fun TwoRowComposerCard(
                     label = "sendFg"
                 )
                 val actionCorner by animateDpAsState(
-                    targetValue = if (isSending) 12.dp else 18.dp,
-                    animationSpec = tween(160),
+                    targetValue = if (isSending) 11.dp else 19.dp,
+                    animationSpec = tween(160, easing = gnomeEasing),
                     label = "sendCorner"
                 )
 
-                Surface(
-                    onClick = {
-                        when {
-                            isSending -> onStopGenerating()
-                            hasText -> onSend()
-                        }
-                    },
-                    enabled = isSending || hasText,
-                    shape = RoundedCornerShape(actionCorner),
-                    color = actionBg,
-                    border = if (isSending) BorderStroke(1.dp, chrome.errorBorder) else null,
-                    modifier = Modifier.size(36.dp)
+                Box(
+                    modifier = Modifier.size(42.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isSending) UmbraixIcons.Stop else UmbraixIcons.ArrowUp,
-                            contentDescription = if (isSending) "Stop generating" else "Send message",
-                            tint = actionFg,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Surface(
+                        onClick = {
+                            when {
+                                isSending -> onStopGenerating()
+                                hasText -> {
+                                    focusManager.clearFocus()
+                                    onSend()
+                                }
+                            }
+                        },
+                        enabled = isSending || hasText,
+                        shape = RoundedCornerShape(actionCorner),
+                        color = actionBg,
+                        border = if (isSending) BorderStroke(1.dp, chrome.errorBorder) else null,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isSending) UmbraixIcons.Stop else UmbraixIcons.ArrowUp,
+                                contentDescription = if (isSending) "Stop generating" else "Send message",
+                                tint = actionFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -234,6 +234,11 @@ class UmbraixViewModel(application: Application) : AndroidViewModel(application)
                     OverlayAction.ToggleMute -> toggleLiveMute()
                     OverlayAction.StopAgent -> stopAutonomousGoal()
                     OverlayAction.StopVision -> com.umbraix.agent.vision.ScreenVisionService.stop(getApplication())
+                    OverlayAction.StopAll -> {
+                        liveClient.stopSession()
+                        com.umbraix.agent.vision.ScreenVisionService.stop(getApplication())
+                        stopAutonomousGoal()
+                    }
                 }
             }
         }
@@ -1096,7 +1101,7 @@ class UmbraixViewModel(application: Application) : AndroidViewModel(application)
             vision.isCapturing &&
             !vision.isSecureScreenDetected
         executeStreamingTurn(
-            userDisplayText = "Voice message (${durationSeconds}s)",
+            userDisplayText = "Voice · ${durationSeconds}s",
             viaVoice = true,
             audioWavBytes = wavBytes,
             forceAttachVision = attachVision
@@ -1204,7 +1209,7 @@ class UmbraixViewModel(application: Application) : AndroidViewModel(application)
                         isError = true,
                         immediatePersist = true
                     )
-                    _uiState.update { it.copy(isSending = false, lastErrorMessage = detail) }
+                    _uiState.update { it.copy(isSending = false) }
                 }.collect { event ->
                     updateMessage(
                         sessionId = sessionId,

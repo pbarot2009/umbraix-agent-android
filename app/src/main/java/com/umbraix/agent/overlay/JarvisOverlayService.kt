@@ -122,6 +122,7 @@ import com.umbraix.agent.ui.components.StatusBadge
 import com.umbraix.agent.ui.components.StatusTone
 import com.umbraix.agent.ui.components.UmbraixIcons
 import com.umbraix.agent.ui.theme.LocalSemanticColors
+import com.umbraix.agent.ui.theme.LocalUmbraixChrome
 import com.umbraix.agent.ui.theme.UmbraixTheme
 import com.umbraix.agent.vision.ScreenVisionService
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -145,6 +146,7 @@ sealed interface OverlayAction {
     data object ToggleMute : OverlayAction
     data object StopAgent : OverlayAction
     data object StopVision : OverlayAction
+    data object StopAll : OverlayAction
 }
 
 data class AgentProgressState(
@@ -476,16 +478,6 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
         }
     }
 
-    private fun WindowManager.LayoutParams.applyOptionalBlurBehind() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val blurEnabled = runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
-            if (blurEnabled) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                blurBehindRadius = (18 * resources.displayMetrics.density).toInt()
-            }
-        }
-    }
-
     private fun computeTopY(bounds: Rect): Int {
         val marginTopPx = (8 * resources.displayMetrics.density).roundToInt()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -587,7 +579,6 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
             }
-            applyOptionalBlurBehind()
         }
         topParams = newTopParams
 
@@ -614,7 +605,7 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                     ) {
                         TopLiveStatusPill(
                             amplitude = amp,
-                            onClick = { launchMainActivity(startVoice = false, requestVision = false) }
+                            onClick = { OverlayStateBus.setOverlayMode(OverlayMode.ACTIVE_DOCK) }
                         )
                     }
                 }
@@ -641,7 +632,6 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
             }
-            applyOptionalBlurBehind()
         }
         dockParams = newDockParams
 
@@ -658,8 +648,9 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                     val visionActive by OverlayStateBus.isVisionActive.collectAsState()
                     val bubble by OverlayStateBus.liveBubble.collectAsState()
                     val amp by OverlayStateBus.voiceAmplitude.collectAsState()
+                    val progress by OverlayStateBus.agentProgress.collectAsState()
                     val pendingSafety by ActionSafetyGate.pendingConfirmation.collectAsState()
-                    val showDockControls = mode == OverlayMode.ACTIVE_DOCK || liveActive
+                    val showDockControls = mode == OverlayMode.ACTIVE_DOCK
                     val showDockWindow = showDockControls || pendingSafety != null
 
                     val visibleState = remember { MutableTransitionState(false) }
@@ -680,6 +671,7 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                             liveActive = liveActive,
                             liveMuted = liveMuted,
                             visionActive = visionActive,
+                            agentRunning = progress.isRunning,
                             bubble = bubble,
                             amplitude = amp,
                             onOpenApp = { launchMainActivity(startVoice = false, requestVision = false) },
@@ -698,10 +690,16 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                                 }
                             },
                             onToggleMute = { OverlayStateBus.emitAction(OverlayAction.ToggleMute) },
+                            onStopAll = {
+                                OverlayStateBus.emitAction(OverlayAction.StopAll)
+                                OverlayStateBus.setOverlayMode(OverlayMode.COLLAPSED_ORB)
+                            },
+                            onCloseOverlay = {
+                                OverlayStateBus.emitShutdownAll()
+                                stopAndRemoveNotification()
+                                stopSelf()
+                            },
                             onCollapse = {
-                                if (liveActive) {
-                                    OverlayStateBus.emitAction(OverlayAction.ToggleLive)
-                                }
                                 OverlayStateBus.setOverlayMode(OverlayMode.COLLAPSED_ORB)
                             }
                         )
@@ -717,7 +715,7 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
         // 4. Draggable compact frosted orb / running agent pill
         val marginPx = (12 * resources.displayMetrics.density).roundToInt()
         val orbSizePx = (62 * resources.displayMetrics.density).roundToInt()
-        val initialY = initialSafe.bottom - orbSizePx - (92 * resources.displayMetrics.density).roundToInt()
+        val initialY = initialSafe.bottom - orbSizePx - (148 * resources.displayMetrics.density).roundToInt()
         snappedToRight = true
 
         val params = WindowManager.LayoutParams(
@@ -773,7 +771,7 @@ class JarvisOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Sav
                     val mode by OverlayStateBus.overlayMode.collectAsState()
                     val liveActive by OverlayStateBus.isLiveActive.collectAsState()
                     val progress by OverlayStateBus.agentProgress.collectAsState()
-                    val showCollapsed = progress.isRunning || (mode != OverlayMode.ACTIVE_DOCK && !liveActive)
+                    val showCollapsed = progress.isRunning || mode != OverlayMode.ACTIVE_DOCK
 
                     val visibleState = remember { MutableTransitionState(showCollapsed) }
                     visibleState.targetState = showCollapsed
@@ -992,23 +990,29 @@ private data class OverlayChrome(
 
 @Composable
 private fun rememberOverlayChrome(): OverlayChrome {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = scheme.background.luminance() < 0.5f
-    return remember(isDark) {
-        if (isDark) {
-            OverlayChrome(
+    val appChrome = LocalUmbraixChrome.current
+    return remember(appChrome.isDark, appChrome.isAmoled) {
+        when {
+            appChrome.isAmoled -> OverlayChrome(
                 isDark = true,
-                surface = Color(0xE6222226),
-                border = Color(0xFF38383E),
-                controlContainer = Color(0xFF303036),
+                surface = Color(0xF70A0A0D),
+                border = Color(0xFF2C2C34),
+                controlContainer = Color(0xFF19191E),
+                content = Color(0xFFF5F5F7),
+                contentMuted = Color(0xFFA0A0AB)
+            )
+            appChrome.isDark -> OverlayChrome(
+                isDark = true,
+                surface = Color(0xF5232328),
+                border = Color(0xFF3A3A42),
+                controlContainer = Color(0xFF313138),
                 content = Color(0xFFF2F2F5),
                 contentMuted = Color(0xFFB4B4BE)
             )
-        } else {
-            OverlayChrome(
+            else -> OverlayChrome(
                 isDark = false,
-                surface = Color(0xEBF8F9FB),
-                border = Color(0xFFE3E5EA),
+                surface = Color(0xF7FAFAFB),
+                border = Color(0xFFDDE0E6),
                 controlContainer = Color(0xFFECEEF3),
                 content = Color(0xFF1E1E24),
                 contentMuted = Color(0xFF565864)
@@ -1060,7 +1064,7 @@ private fun OverlaySafetyConfirmationCard(
                 )
             }
             StatusBadge(
-                label = "${request.riskLevel.label} • ${request.toolName}",
+                label = "${request.riskLevel.label} · ${request.toolName}",
                 tone = if (isCritical) StatusTone.ERROR else StatusTone.WARNING
             )
             Text(
@@ -1189,12 +1193,15 @@ private fun BottomGeminiLiveDock(
     liveActive: Boolean,
     liveMuted: Boolean,
     visionActive: Boolean,
+    agentRunning: Boolean,
     bubble: LiveBubbleState,
     amplitude: Float,
     onOpenApp: () -> Unit,
     onShareScreen: () -> Unit,
     onToggleLive: () -> Unit,
     onToggleMute: () -> Unit,
+    onStopAll: () -> Unit,
+    onCloseOverlay: () -> Unit,
     onCollapse: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1268,33 +1275,106 @@ private fun BottomGeminiLiveDock(
                 }
             }
 
-            // "Share screen with Live" pill chip above capsule
-            Surface(
-                onClick = onShareScreen,
-                shape = CircleShape,
-                color = if (visionActive) scheme.primaryContainer else chrome.surface,
-                border = if (visionActive) null else BorderStroke(1.dp, chrome.border),
-                shadowElevation = 4.dp,
-                modifier = Modifier.heightIn(min = 48.dp)
+            // Context action chip row above capsule: dedicated red Stop pill when active + Share screen pill
+            val anySessionActive = liveActive || visionActive || agentRunning
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (anySessionActive) {
+                    val stopLabel = when {
+                        liveActive && visionActive -> "Stop Live & Vision"
+                        liveActive -> "Stop Live"
+                        visionActive -> "Stop Vision"
+                        else -> "Stop Agent"
+                    }
+                    Surface(
+                        onClick = onStopAll,
+                        shape = CircleShape,
+                        color = scheme.errorContainer,
+                        border = BorderStroke(1.dp, scheme.error.copy(alpha = 0.45f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.heightIn(min = 42.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Icon(
+                                imageVector = UmbraixIcons.Stop,
+                                contentDescription = null,
+                                tint = scheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stopLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onErrorContainer,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                if (!anySessionActive) {
+                    Surface(
+                        onClick = onShareScreen,
+                        shape = CircleShape,
+                        color = chrome.surface,
+                        border = BorderStroke(1.dp, chrome.border),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.heightIn(min = 42.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = UmbraixIcons.Visibility,
+                                contentDescription = null,
+                                tint = chrome.content,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Share screen",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = chrome.content,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    onClick = onCloseOverlay,
+                    shape = CircleShape,
+                    color = chrome.surface,
+                    border = BorderStroke(1.dp, chrome.border),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.heightIn(min = 42.dp)
                 ) {
-                    Icon(
-                        imageVector = UmbraixIcons.Visibility,
-                        contentDescription = null,
-                        tint = if (visionActive) scheme.onPrimaryContainer else chrome.content,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (visionActive) "Stop sharing screen" else "Share screen with Live",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (visionActive) scheme.onPrimaryContainer else chrome.content,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = chrome.contentMuted,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Close orb",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = chrome.contentMuted,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 
@@ -1306,24 +1386,24 @@ private fun BottomGeminiLiveDock(
                 shadowElevation = 10.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     FilledTonalIconButton(
                         onClick = onOpenApp,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.size(42.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = chrome.controlContainer,
                             contentColor = chrome.content
                         )
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Open Umbraix")
+                        Icon(Icons.Rounded.Add, contentDescription = "Open Umbraix", modifier = Modifier.size(20.dp))
                     }
 
                     FilledTonalIconButton(
                         onClick = onShareScreen,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.size(42.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = if (visionActive) scheme.primaryContainer else chrome.controlContainer,
                             contentColor = if (visionActive) scheme.onPrimaryContainer else chrome.content
@@ -1332,7 +1412,7 @@ private fun BottomGeminiLiveDock(
                         Icon(
                             imageVector = if (visionActive) UmbraixIcons.Visibility else UmbraixIcons.VisibilityOff,
                             contentDescription = "Toggle screen share",
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -1344,7 +1424,7 @@ private fun BottomGeminiLiveDock(
                         shadowElevation = 2.dp
                     ) {
                         Box(
-                            modifier = Modifier.size(width = 88.dp, height = 48.dp),
+                            modifier = Modifier.size(width = 72.dp, height = 42.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Canvas(modifier = Modifier.matchParentSize()) {
@@ -1389,7 +1469,7 @@ private fun BottomGeminiLiveDock(
                     FilledTonalIconButton(
                         onClick = onToggleMute,
                         enabled = liveActive,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.size(42.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = if (liveMuted) scheme.errorContainer else chrome.controlContainer,
                             contentColor = if (liveMuted) scheme.onErrorContainer else chrome.content
@@ -1398,19 +1478,19 @@ private fun BottomGeminiLiveDock(
                         Icon(
                             imageVector = if (liveMuted) UmbraixIcons.MicOff else UmbraixIcons.Mic,
                             contentDescription = if (liveMuted) "Unmute microphone" else "Mute microphone",
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
                     FilledIconButton(
                         onClick = onCollapse,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        modifier = Modifier.size(42.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = chrome.controlContainer,
                             contentColor = chrome.content
                         )
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Collapse overlay")
+                        Icon(UmbraixIcons.ChevronDown, contentDescription = "Collapse dock", modifier = Modifier.size(20.dp))
                     }
                 }
             }
